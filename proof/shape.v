@@ -295,16 +295,14 @@ Lemma continuously_differentiable_add:
    continuously_differentiable (a \+ b).
 (* begin details *)
 Proof.
-intros.
-destruct H as [Da Ca].
-destruct H0 as [Db Cb].
-simpl in *.
-split; simpl; intros.
-apply differentiableD; auto.
-pose proof @derive_comp_mx d.
-replace (fun _ => _) with (fun z : matrix (Real.sort R) (S d) 1 => add (derive a z (delta_mx i zero)) (derive b z (delta_mx i zero))).
-2: extensionality z; rewrite deriveD //; apply diff_derivable; auto.
-apply (@continuousD _ _ _ _ _ _ (Ca i x) (Cb i x)).
+move=> d a b [/= Da Ca] [/= Db Cb].
+split; first by move=> ?; exact: differentiableD.
+move=> /= i.
+rewrite [X in continuous X](_ : _ =
+    'D_(delta_mx i ord0) a + 'D_(delta_mx i ord0) b).
+  apply/funext => x.
+  by rewrite deriveD//=; [exact/diff_derivable/Da|exact/diff_derivable/Db].
+by move=> /= x; apply: continuousD; [exact/Ca|exact/Cb].
 Qed.
 (* end details *)
 
@@ -321,15 +319,15 @@ destruct H as [Da Ca].
 destruct H0 as [Db Cb].
 simpl in *.
 split; intros.
-apply (@differentiableM R _ a b x (Da x) (Db x)).
+apply (@differentiableM R _ _ a b x (Da x) (Db x)).
 pose proof @derive_comp_mx d.
 replace (fun _ => _) with 
  (fun z : matrix R (S d) 1 =>  (a z *: 'D_(delta_mx i zero) b z + b z *: 'D_(delta_mx i zero) a z)).
 2: extensionality z; rewrite deriveM //; apply diff_derivable; auto.
 simpl in x.
-pose H0 := @continuousD R; unfold prop_for in H0; apply H0; clear H0.
-apply (@continuousM _ _ _ _ _ (differentiable_continuous (Da x)) (Cb i x)).
-apply (@continuousM _ _ _ _ _ (differentiable_continuous (Db x)) (Ca i x)).
+pose H0 := @continuousD _ R; unfold prop_for in H0; apply H0; clear H0.
+apply (@continuousM _ _ _ _ _ _ (differentiable_continuous (Da x)) (Cb i x)).
+apply (@continuousM _ _ _ _ _ _ (differentiable_continuous (Db x)) (Ca i x)).
 Qed.
 (* end details *)
 
@@ -373,7 +371,7 @@ Qed.
 (* end details *)
 
 (* begin details: Some utility lemmas to allow rewriting under the [differentiable] predicate, etc. *)
-Lemma eq_differentiable: forall {K: numDomainType} {V W: normedModType K} 
+Lemma eq_differentiable: forall {K: numDomainType} {d} {V W: normedModType d K} 
    (f g: NormedModule.sort V -> NormedModule.sort W) x,
    f =1 g -> differentiable f x = differentiable g x.
 Proof.
@@ -608,7 +606,7 @@ rewrite_matrix; rewrite_matrix_under;
 try (ord_enum_cases i; rewrite_matrix; rewrite_matrix_under);
 try (ord_enum_cases j; rewrite_matrix; rewrite_matrix_under);
 simpl map; simpl size;
-  apply  (@is_derive_mx R 'cV[R]__ _ _); intros i j; compute in i,j; ord1;
+  apply  (@is_derive_mx _ R 'cV[R]__ _ _); intros i j; compute in i,j; ord1;
  rewrite ?trmxE;
   ord_enum_cases j; rewrite_matrix; rewrite_matrix_under;
   simpl NormedModule.sort;

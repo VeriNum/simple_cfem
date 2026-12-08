@@ -127,7 +127,13 @@ rewrite mulrC.
 rewrite /scale //.
 Qed.
 
-Definition everywhere_derivable (f: R -> R) := forall x, derivable f x 1.
+(*Definition derivable_itvoo (a b : itv_bound R) (f : R -> R) :=
+  {in Interval a b, forall x, derivable f x 1}.*)
+
+(*Definition derivable_itvoo (a b : R) (f : R -> R) :=
+  {in `]a, b[%R, forall x, derivable f x 1}.*)
+
+Definition everywhere_derivable (f : R -> R) := forall x, derivable f x 1.
 
 Lemma derive1M_ (f g: R -> R) :
   everywhere_derivable f ->
@@ -139,11 +145,11 @@ extensionality x.
 rewrite derive1M; auto.
 Qed.
 
-Lemma derive1_cst': forall [V : normedModType R] (k : V) (t : R), 
+Lemma derive1_cst': forall {d} [V : normedModType d R] (k : V) (t : R), 
    (fun=> k)^`()%classic t = 0.
 Proof. intros; apply derive1_cst. Qed.
 
-Lemma derive1_cos: @derive1 R _ cos = opp_fun sin.
+Lemma derive1_cos : cos^`() = \- sin :> (R -> R).
 Proof.
 extensionality x.
 rewrite derive1E.
@@ -151,7 +157,7 @@ destruct (mathcomp.analysis.elementary_functions.trigonometry_functions.is_deriv
 auto.
 Qed.
 
-Lemma derive1_sin: @derive1 R _ sin = cos.
+Lemma derive1_sin: @derive1 _ R _ sin = cos.
 Proof.
 extensionality x.
 rewrite derive1E.  
@@ -162,7 +168,7 @@ Qed.
 Lemma derive1_add: forall (f g : R -> R), 
   everywhere_derivable f ->
   everywhere_derivable g ->
-  @derive1 R _ (f \+ g) =  @derive1 R _ f \+ @derive1 R _ g.
+  (f \+ g)^`() = f^`() \+ g^`().
 Proof.
 intros.
 extensionality x.
@@ -172,7 +178,7 @@ Qed.
 
 Lemma derive1_opp: forall (f : R -> R), 
   everywhere_derivable f->
-  @derive1 R _ (\- f) = \- (@derive1 R _ f).
+  @derive1 _ R _ (\- f) = \- (@derive1 _ R _ f).
 Proof.
 intros.
 extensionality x.
@@ -221,13 +227,15 @@ Qed.
 Lemma ev_derivD: forall  (f g: R -> R),
     everywhere_derivable f -> everywhere_derivable g -> everywhere_derivable (f \+ g).
 Proof.
-intros. intro. apply (@derivableD _ _ _ f g); auto.
+intros. intro.
+exact: derivableD.
 Qed.
 
 Lemma ev_derivB: forall  (f g: R -> R),
     everywhere_derivable f -> everywhere_derivable g -> everywhere_derivable (f \- g).
 Proof.
-intros. intro. apply (@derivableB _ _ _ f g); auto.
+intros. intro.
+exact: derivableB.
 Qed.
 
 Lemma ev_derivN: forall (f : R -> R),
@@ -249,7 +257,7 @@ intros. intro. apply derivable_cst.
 Qed.
 
 Ltac derivable := 
-  with_strategy opaque [derive.derivable]  
+  with_strategy opaque [derivable]  
   solve [repeat first
     [ simple apply ev_deriv_cos
     | simple apply ev_deriv_sin
@@ -411,7 +419,7 @@ From Corelib Require Derive.
 
 Definition quadrature_error_bound' (f: R -> R) (n: 'I_5) (b: R) : Prop :=
     forall x: R, (-1 <= x <= 1)%R -> 
-     `| (derive.derive1n (2*n) f x) | /  ((factorial (2*n))%:R *  ∫ (fun x => (horner (legendre n) x)^2))  <= 
+     `| f^`(2 * n) x | /  ((factorial (2*n))%:R *  ∫ (fun x => (horner (legendre n) x)^2))  <= 
        b.
 
 Lemma qeb_helper: forall x y z : R, 

@@ -11,12 +11,156 @@ From mathcomp Require Import polydiv. Import Pdiv.CommonRing.
 Unset Implicit Arguments.
 Unset Strict Implicit.
 Unset Printing Implicit Defensive.
-Set Bullet Behavior "Strict Subproofs".
 
 Local Open Scope R_scope.
 Local Open Scope order_scope.
 Local Open Scope ring_scope.
 
+(* see zulip conversation
+https://rocq-prover.zulipchat.com/#narrow/channel/237664-math-comp-users/topic/lagrange_sample.20has.20an.20inconvenient.20type/near/635507424 *)
+Section lagrange.
+Variable (K : fieldType) (n : nat) (x : nat -> K).
+
+Local Notation lagrange_def := (fun i :'I_n =>
+  let k := i in let p := \prod_(j < n | j != k) ('X - (x j)%:P)
+  in (p.[x k]^-1)%:P * p).
+
+Hypothesis n_gt0 : (0 < n)%N.
+Hypothesis x_inj : {in gtn n &, injective x}.
+
+Let lagrange_def_sample (i j : 'I_n) : (lagrange_def i).[x j] = (i == j)%:R.
+Proof.
+clear n_gt0; rewrite hornerM hornerC; set p := (\prod_(_ < _ | _) _).
+have [<-|neq_ij] /= := altP eqP.
+  rewrite mulVf // horner_prod; apply/prodf_neq0 => k neq_ki.
+  rewrite hornerXsubC subr_eq0.
+  apply/eqP => /x_inj.
+  rewrite !inE !ltn_ord => /(_ isT isT)/esym.
+  exact/eqP.
+rewrite [X in _ * X]horner_prod (bigD1 j) 1?eq_sym //=.
+by rewrite hornerXsubC subrr mul0r mulr0.
+Qed.
+
+Let size_lagrange_def i : size (lagrange_def i) = n.
+Proof.
+rewrite size_Cmul.
+  suff : (lagrange_def i).[x i] != 0.
+    by rewrite hornerE mulf_eq0 => /norP [].
+  by rewrite lagrange_def_sample ?eqxx ?oner_eq0.
+rewrite size_prod /=.
+  by move=> j neq_ji; rewrite polyXsubC_eq0.
+rewrite (eq_bigr (fun=> (2 * 1)%N)).
+  by move=> j neq_ji; rewrite size_XsubC.
+rewrite -big_distrr /= sum1_card cardC1 card_ord /=.
+by case: (n) {i} n_gt0 => ?; rewrite mul2n -addnn -addSn addnK.
+Qed.
+
+Lemma lagrangeE_ord i : tnth (lagrange n x) i = lagrange_def i :> {poly _}.
+Proof.
+rewrite /lagrange [in LHS]unlock tnth_map.
+by rewrite [val _]npolypK tnth_ord_tuple // size_lagrange_def.
+Qed.
+
+Lemma lagrange_sample_ord (i j : 'I_n) : (tnth (lagrange n x) i).[x j] = (i == j)%:R.
+Proof. by rewrite lagrangeE_ord lagrange_def_sample. Qed.
+
+End lagrange.
+
+Section Hermite_interpolation.
+Context {R : realType} (c d : R) (f : R -> R).
+Context {n} (X : n.+1.-tuple R).
+
+Let Xfun (k : nat) : R := nth 0 X k.
+
+Definition L (i : 'I_n.+1) : {poly R} := tnth (lagrange n.+1 Xfun) i.
+
+Let L2 i := L i * L i.
+
+Definition hermite_poly_ i : {poly R} :=
+    (f (tnth X i))%:P + ('X - (tnth X i)%:P) *
+  (f^`()%classic (tnth X i) - (deriv (L2 i)).[tnth X i] * f (tnth X i))%:P.
+
+Let P_ := hermite_poly_.
+
+Definition hermite_poly := \sum_(i < n.+1) L2 i * P_ i.
+
+Let P := hermite_poly.
+
+Lemma Hermite_interpolation_ex : uniq X ->
+  forall i : 'I_n.+1,
+    P.[tnth X i] = f (tnth X i) /\
+    (horner P)^`()%classic (tnth X i) = f^`()%classic (tnth X i).
+Proof.
+move=> ux.
+have xinj : {in gtn n.+1 &, injective Xfun}.
+  move=> i j; rewrite !inE => ilt jlt /eqP.
+  by rewrite /Xfun nth_uniq ?size_tuple // => /eqP.
+pose L (i : 'I_n.+1) : {poly R} := tnth (lagrange n.+1 Xfun) i.
+have ls i j : (L i).[tnth X j] = (i == j)%:R.
+  by rewrite /L (tnth_nth 0 X j)lagrange_sample_ord.
+have l1 i : (L i).[tnth X i] = 1 by rewrite ls eqxx.
+have l0 i j : i != j -> (L i).[tnth X j] = 0.
+  by move=> ij; rewrite ls (negbTE ij).
+have L21 i : (L2 i).[tnth X i] = 1 by rewrite hornerM l1 mulr1.
+have L20 i j : i != j -> (L2 i).[tnth X j] = 0.
+  by move=> ij; rewrite hornerM (l0 _ _ ij) mul0r.
+have dL20 i j : i != j -> (L2 i)^`().[tnth X j] = 0.
+  move=> ij; rewrite derivM hornerD !hornerM (l0 _ _ ij).
+  by rewrite mulr0 mul0r addr0.
+have P_x i : (P_ i).[tnth X i] = f (tnth X i).
+  by rewrite /P_ hornerD hornerC hornerM hornerXsubC subrr mul0r addr0.
+have dPi_x i : (P_ i)^`().[tnth X i] =
+    f^`()%classic (tnth X i) - (L2 i)^`().[tnth X i] * f (tnth X i).
+  rewrite /P_ derivD derivC add0r derivM derivXsubC derivC.
+  by rewrite mulr0 addr0 mul1r hornerC.
+move=> j; split.
+- rewrite horner_sum (bigD1 j)//= big1 ?addr0.
+    by move=> i ij; rewrite hornerM (L20 _ _ ij) mul0r.
+  by rewrite hornerM L21 P_x mul1r.
+- rewrite -derivE raddf_sum horner_sum (bigD1 j)//= big1 ?addr0.
+    move=> i ij.
+    rewrite derivM hornerD hornerM dL20// mul0r add0r.
+    by rewrite hornerM L20// mul0r.
+  rewrite derivM hornerD 2!hornerM L21 mul1r P_x dPi_x.
+  by rewrite addrC subrK.
+Qed.
+
+Lemma Hermite_interpolation_err_sorted : c < d -> sorted <%R X ->
+  {subset X <= `[c, d]%R} ->
+  (forall k, (k <= n.*2.+1)%N ->
+    {within `[c, d], continuous f^`(k)}%classic) ->
+  (forall k, (k <= n.*2.+1)%N ->
+     forall t, t \in `]c, d[%R -> derivable f^`(k)%classic t 1) ->
+  forall x, x \in `[c, d]%R ->
+  exists xi, xi \in `]c, d[%R /\
+    f x - P.[x] =
+    f^`(n.*2.+2)%classic xi / n.*2.+2`!%:R * \prod_(j < n.+1) (x - tnth X j) ^+ 2.
+Proof.
+move=> cd sortedX Xcd Cf Df x xcd.
+have [xX|xX] := boolP (x \in X).
+  exists (miditv `]c, d[); split.
+    exact: mem_miditv.
+  transitivity (0:R).
+    admit.
+  (* one multiplicand becomes 0 *)
+  admit.
+pose w (t : R) := (f t - P.[t] - (f x - P.[x])) *
+  \prod_(j < n.+1) (L2 j).[x].
+have wx0 : w x = 0.
+  admit.
+have wx_0 (i : 'I_n.+1) : w (tnth X i) = 0.
+  admit.
+(*
+Rolle:
+  forall [R : realType] [f : R -> R] [a b : R],
+  a < b ->
+  (forall x : R, x \in `]a, b[ -> derivable f x 1) ->
+  {within `[a, b], continuous f}%classic ->
+  f a = f b -> exists2 c : R, c \in `]a, b[ & is_derive c 1 f 0
+*)
+Admitted.
+
+End Hermite_interpolation.
 
 (** First, some preliminaries *)
 
@@ -30,17 +174,14 @@ Definition tuple_behead {A} [n] (x: n.+1.-tuple A) : n.-tuple A :=
 
 Lemma tuple_ext: forall {A}[n] (x y: n.-tuple A), tval x = tval y -> x=y. 
 Proof.
-intros.
-destruct x as [x Hx]; destruct y as [y Hy]; simpl in *; subst x. f_equal.
-apply eq_irrelevance.
+move=> A n x y xy.
+exact: val_inj.
 Qed.
 
 Lemma tuple_rehead {A} [n] (x: n.+1.-tuple A): cons_tuple (thead x) (tuple_behead x) = x.
 Proof.
-apply tuple_ext.
-simpl.
-pose proof tuple_eta x. symmetry.
-destruct x; simpl in H. inversion  H. simpl. auto.
+rewrite [RHS]tuple_eta.
+exact/val_inj.
 Qed.
 
 
@@ -362,7 +503,8 @@ Qed.
 
 Import numFieldNormedType.Exports.
 
-Lemma derivable_oo_LRcontinuous_horner: forall P lo hi, @derivable_oo_LRcontinuous R _ (horner P) lo hi.
+Lemma derivable_oo_LRcontinuous_horner P lo hi :
+  @derivable_oo_LRcontinuous _ R _ (horner P) lo hi.
 Proof.
 intros.
 split.
@@ -387,15 +529,16 @@ eq
 Proof.
 intros.
 rewrite /Rintegral (@continuous_FTC2 R (horner P) (horner (integ P)) lo hi lo_lt_hi); try reflexivity.
-- apply (@derivable_within_continuous _ _ (horner P)).
+- apply (@derivable_within_continuous _ _ _ (horner P)).
    intros ? ?; apply (@derivable_horner _ P).
 - apply derivable_oo_LRcontinuous_horner.
 -  intros ? ?. 
 rewrite -derivE. rewrite deriv_integ //.
 Qed.
 
-Lemma bounded_range (T : Type) (K : realFieldType) (V : pseudoMetricNormedZmodType K) (f : T -> V) (A : set T) : 
-   [bounded f x | x in A] <-> bounded_set (f @` A)%classic.
+Lemma bounded_range (T : Type) (K : realFieldType) {d} (V : pseudoMetricNormedZmodType d K)
+    (f : T -> V) (A : set T) :
+  [bounded f x | x in A] <-> bounded_set (f @` A)%classic.
 Proof.
 split; intro.
 -
@@ -417,7 +560,8 @@ apply H1.
 eexists; eauto.
 Qed.
 
-Lemma within_compact_continuous_bounded (T : topologicalType) (V : normedModType R) (A : set T) (f : T -> V) :
+Lemma within_compact_continuous_bounded {d} (T : topologicalType d)
+    (V : normedModType d R) (A : set T) (f : T -> V) :
   compact A -> {within A, continuous f}%classic -> [bounded f x | x in A].
 Proof.
   move=> cA cf.
@@ -463,7 +607,7 @@ Proof.
 intros.
 hnf in H, H0.
 hnf; intros.
-pose proof @continuousM R _ f g x.
+pose proof @continuousM R _ _ f g x.
 rewrite !forE in H2.
 apply H2; auto.
 Qed.
@@ -748,6 +892,8 @@ forall {R : realType} (a b: R) (h : Real.sort R -> Real.sort R),
   ~ {in `[a, b]%classic, forall x, is_true (h x == 0)} ->
     (0 <  \int[lebesgue_measure]_(x in `[a, b])  h x).
 Proof.
+move=> R a b h ch h0 Nh0.
+(* TODO: use Rintegral_gt0 *)
 Admitted.  (* See: https://github.com/math-comp/analysis/pull/2086  *)
 
 (* end details *)
@@ -792,9 +938,9 @@ Section Integral.
  Variable Hab: a<b.
  Variable w: R -> R.
  Variable wpos: forall x, a <= x <= b -> w x > 0.
- Variable wcontinuous:     {in `[a, b], continuous w}%classic.
- Definition  intgal (f: R -> R) := 
-            \int[lebesgue_measure]_(x in `[a,b]%classic) (f x * w x).
+ Variable wcontinuous : {in `[a, b], continuous w}%classic (* TODO: we should favor %R in {in _} notation *).
+Definition intgal (f: R -> R) :=
+  \int[lebesgue_measure]_(x in `[a, b]) (f x * w x).
  Notation "∫" := intgal.
  
  Hint Resolve wcontinuous: continuous.
@@ -1432,7 +1578,8 @@ set h := fun x => g x * w x.
 assert {in `[a, b]%classic, continuous h}.
 apply continuousM'; auto.
 assert (forall x,  is_true (a <= x <= b) ->  is_true (0 <= h x)).
-intros. rewrite /h. apply mulr_ge0; auto.
+  intros. rewrite /h. apply mulr_ge0; auto.
+
 assert (~ (forall x : Order.Preorder.sort (reals_Real__to__Order_Preorder R), is_true (a <= x <= b) -> h x = 0)).
 contradict H1.
 intros.
@@ -1977,8 +2124,8 @@ Qed.
 
   (* Back to paragraph 23.16 *)
 
-  Lemma quadrature_exact_for: 
-      forall [n] (roots : roots_of_ortho_p n) (f: {poly R}), 
+  Lemma quadrature_exact_for:
+      forall [n] (roots : roots_of_ortho_p n) (f: {poly R}),
             (size f <= 2*n)%N ->  ∫ (horner f) = G n roots (horner f).
 Proof.
  intros.
@@ -2105,11 +2252,16 @@ Qed.
 
      where ξ ∈ [[a,b]]. *)
 
-  Lemma quadrature_error: forall n roots (f: R->R),
-      exists ξ:R, a <= ξ <= b /\
-       ∫ f - G n roots f =  
-       derive1n (2*n) f ξ / (factorial(2*n))%:R * ∫ (fun x => (horner (ortho_p(n)) x)^2).
-  Proof.
+Lemma quadrature_error : forall n roots (f : R -> R),
+  exists ξ:R, a <= ξ <= b /\
+    ∫ f - G n roots f =
+    f^`(2 * n)%classic ξ / (2*n)`!%:R * ∫ (fun x => (horner (ortho_p(n)) x) ^+ 2).
+Proof.
+(* combination of the fact that
+quadrature is exact for a polynomial up to a certain degree
+(quadrature_exact_for in this file)
+and
+the interpolation theorem ("any continuous function can be accurately approximated by a polynomial" ref: https://en.wikipedia.org/wiki/Hermite_interpolation) *)
   Admitted.
 
 (** 20. A consequence of the positivity of the coefficients A_i is that Gaussian
@@ -2153,10 +2305,10 @@ Module Legendre.
  Definition hi : R := 1.
  Lemma lo_lt_hi: (lo < hi)%R.    Proof. rewrite /lo /hi; lra. Qed.
  Definition w (x: R) : R := 1.
- Lemma w_positive: forall x, is_true (lo <= x <= hi) -> is_true (0 < w x).
+ Lemma w_positive: forall x, lo <= x <= hi -> 0 < w x.
  Proof. intros. rewrite /w. lra. Qed.
  Lemma wcontinuous:     {in `[lo, hi], continuous w}%classic.
- Proof. rewrite /w. intros ? ?. apply (@cst_continuous R R 1 x). Qed.
+ Proof. rewrite /w. intros ? ?. exact: cst_continuous. Qed.
  
  Hint Resolve wcontinuous: continuous.
 
@@ -2684,9 +2836,9 @@ Proof.
 rewrite Legendre_poly_4 ?r_horner //.
 Qed.
 
-Definition legendre_roots_val := 
-  @Tuple 4 _ 
-    [:: -(sqrt ((3 + 2 * sqrt(6/5))/7)); -(sqrt ((3 - 2 * sqrt(6/5))/7)); 
+Definition legendre_roots_val :=
+  @Tuple 4 _
+    [:: -(sqrt ((3 + 2 * sqrt(6/5))/7)); -(sqrt ((3 - 2 * sqrt(6/5))/7));
          (sqrt ((3 - 2 * sqrt(6/5))/7)); (sqrt ((3 + 2 * sqrt(6/5))/7)) ] isT.
 
 Lemma legendre_roots_4a: 
@@ -3404,7 +3556,7 @@ Locate "`|".
 
 Definition quadrature_error_bound (f: R -> R) (n: 'I_5) (b: R) : Prop :=
     forall x: R, (-1 <= x <= 1)%R -> 
-     `| (derive.derive1n (2*n) f x) | <= 
+     `| (derive1n (2*n) f x) | <= 
        b * ((factorial (2*n))%:R  / ∫ (fun x => (horner (legendre n) x)^2)) .
 
 Lemma quadrature_error_bound_is_bound:
@@ -3418,7 +3570,7 @@ rewrite {}H2.
 specialize (H _ H1).
 set u := ∫ _ in H|-*.
 assert (0 < u). {
-  assert (H0 := sqr_poly_positive  _ _ lo_lt_hi w w_positive ltac:(auto with continuous)
+  assert (H0 := sqr_poly_positive _ _ lo_lt_hi w w_positive ltac:(auto with continuous)
     (legendre (nat_of_ord n)) (ortho_p_nonzero _ _ lo_lt_hi _ _)).
  rewrite hornerM' in H0; apply H0.
 }
@@ -3443,6 +3595,3 @@ Qed.
 End R.
 
 End Legendre.
-
-
-
