@@ -30,17 +30,14 @@ Definition tuple_behead {A} [n] (x: n.+1.-tuple A) : n.-tuple A :=
 
 Lemma tuple_ext: forall {A}[n] (x y: n.-tuple A), tval x = tval y -> x=y. 
 Proof.
-intros.
-destruct x as [x Hx]; destruct y as [y Hy]; simpl in *; subst x. f_equal.
-apply eq_irrelevance.
+move=> A n x y xy.
+exact: val_inj.
 Qed.
 
 Lemma tuple_rehead {A} [n] (x: n.+1.-tuple A): cons_tuple (thead x) (tuple_behead x) = x.
 Proof.
-apply tuple_ext.
-simpl.
-pose proof tuple_eta x. symmetry.
-destruct x; simpl in H. inversion  H. simpl. auto.
+rewrite [RHS]tuple_eta.
+exact/val_inj.
 Qed.
 
 
@@ -362,7 +359,8 @@ Qed.
 
 Import numFieldNormedType.Exports.
 
-Lemma derivable_oo_LRcontinuous_horner: forall P lo hi, @derivable_oo_LRcontinuous R _ (horner P) lo hi.
+Lemma derivable_oo_LRcontinuous_horner P lo hi :
+  @derivable_oo_LRcontinuous _ R _ (horner P) lo hi.
 Proof.
 intros.
 split.
@@ -387,15 +385,16 @@ eq
 Proof.
 intros.
 rewrite /Rintegral (@continuous_FTC2 R (horner P) (horner (integ P)) lo hi lo_lt_hi); try reflexivity.
-- apply (@derivable_within_continuous _ _ (horner P)).
+- apply (@derivable_within_continuous _ _ _ (horner P)).
    intros ? ?; apply (@derivable_horner _ P).
 - apply derivable_oo_LRcontinuous_horner.
 -  intros ? ?. 
 rewrite -derivE. rewrite deriv_integ //.
 Qed.
 
-Lemma bounded_range (T : Type) (K : realFieldType) (V : pseudoMetricNormedZmodType K) (f : T -> V) (A : set T) : 
-   [bounded f x | x in A] <-> bounded_set (f @` A)%classic.
+Lemma bounded_range (T : Type) (K : realFieldType) {d} (V : pseudoMetricNormedZmodType d K)
+    (f : T -> V) (A : set T) :
+  [bounded f x | x in A] <-> bounded_set (f @` A)%classic.
 Proof.
 split; intro.
 -
@@ -417,7 +416,8 @@ apply H1.
 eexists; eauto.
 Qed.
 
-Lemma within_compact_continuous_bounded (T : topologicalType) (V : normedModType R) (A : set T) (f : T -> V) :
+Lemma within_compact_continuous_bounded {d} (T : topologicalType d)
+    (V : normedModType d R) (A : set T) (f : T -> V) :
   compact A -> {within A, continuous f}%classic -> [bounded f x | x in A].
 Proof.
   move=> cA cf.
@@ -463,7 +463,7 @@ Proof.
 intros.
 hnf in H, H0.
 hnf; intros.
-pose proof @continuousM R _ f g x.
+pose proof @continuousM R _ _ f g x.
 rewrite !forE in H2.
 apply H2; auto.
 Qed.
@@ -748,6 +748,8 @@ forall {R : realType} (a b: R) (h : Real.sort R -> Real.sort R),
   ~ {in `[a, b]%classic, forall x, is_true (h x == 0)} ->
     (0 <  \int[lebesgue_measure]_(x in `[a, b])  h x).
 Proof.
+move=> R a b h ch h0 Nh0.
+(* TODO: use Rintegral_gt0 *)
 Admitted.  (* See: https://github.com/math-comp/analysis/pull/2086  *)
 
 (* end details *)
@@ -792,9 +794,9 @@ Section Integral.
  Variable Hab: a<b.
  Variable w: R -> R.
  Variable wpos: forall x, a <= x <= b -> w x > 0.
- Variable wcontinuous:     {in `[a, b], continuous w}%classic.
- Definition  intgal (f: R -> R) := 
-            \int[lebesgue_measure]_(x in `[a,b]%classic) (f x * w x).
+ Variable wcontinuous : {in `[a, b], continuous w}%classic (* TODO: we should favor %R in {in _} notation *).
+Definition intgal (f: R -> R) :=
+  \int[lebesgue_measure]_(x in `[a, b]) (f x * w x).
  Notation "∫" := intgal.
  
  Hint Resolve wcontinuous: continuous.
@@ -1432,7 +1434,8 @@ set h := fun x => g x * w x.
 assert {in `[a, b]%classic, continuous h}.
 apply continuousM'; auto.
 assert (forall x,  is_true (a <= x <= b) ->  is_true (0 <= h x)).
-intros. rewrite /h. apply mulr_ge0; auto.
+  intros. rewrite /h. apply mulr_ge0; auto.
+
 assert (~ (forall x : Order.Preorder.sort (reals_Real__to__Order_Preorder R), is_true (a <= x <= b) -> h x = 0)).
 contradict H1.
 intros.
@@ -1977,8 +1980,8 @@ Qed.
 
   (* Back to paragraph 23.16 *)
 
-  Lemma quadrature_exact_for: 
-      forall [n] (roots : roots_of_ortho_p n) (f: {poly R}), 
+  Lemma quadrature_exact_for:
+      forall [n] (roots : roots_of_ortho_p n) (f: {poly R}),
             (size f <= 2*n)%N ->  ∫ (horner f) = G n roots (horner f).
 Proof.
  intros.
@@ -2105,11 +2108,30 @@ Qed.
 
      where ξ ∈ [[a,b]]. *)
 
-  Lemma quadrature_error: forall n roots (f: R->R),
-      exists ξ:R, a <= ξ <= b /\
-       ∫ f - G n roots f =  
-       derive1n (2*n) f ξ / (factorial(2*n))%:R * ∫ (fun x => (horner (ortho_p(n)) x)^2).
-  Proof.
+Lemma interpolation_theorem (c d : R) (f : R -> R) n
+    (x : n.+1.-tuple R) :
+  {within `[c, d], continuous f^`()}%classic ->
+  derivable_oo_LRcontinuous f c d ->
+  uniq x ->
+  (forall i, c <= tnth x i <= d) ->
+  exists P : {poly R},
+    forall i : 'I_n.+1,
+      (horner P) (tnth x i) = f (tnth x i) /\
+      (horner P)^`()%classic (tnth x i) = f^`()%classic (tnth x i).
+Proof.
+(* NB(rei): meeting of 2026-12-08 *)
+Abort.
+
+Lemma quadrature_error : forall n roots (f : R -> R),
+  exists ξ:R, a <= ξ <= b /\
+    ∫ f - G n roots f =
+    f^`(2 * n)%classic ξ / (2*n)`!%:R * ∫ (fun x => (horner (ortho_p(n)) x) ^+ 2).
+Proof.
+(* combination of the fact that
+quadrature is exact for a polynomial up to a certain degree
+(quadrature_exact_for in this file)
+and
+the interpolation theorem ("any continuous function can be accurately approximated by a polynomial" ref: https://en.wikipedia.org/wiki/Hermite_interpolation) *)
   Admitted.
 
 (** 20. A consequence of the positivity of the coefficients A_i is that Gaussian
@@ -2153,10 +2175,10 @@ Module Legendre.
  Definition hi : R := 1.
  Lemma lo_lt_hi: (lo < hi)%R.    Proof. rewrite /lo /hi; lra. Qed.
  Definition w (x: R) : R := 1.
- Lemma w_positive: forall x, is_true (lo <= x <= hi) -> is_true (0 < w x).
+ Lemma w_positive: forall x, lo <= x <= hi -> 0 < w x.
  Proof. intros. rewrite /w. lra. Qed.
  Lemma wcontinuous:     {in `[lo, hi], continuous w}%classic.
- Proof. rewrite /w. intros ? ?. apply (@cst_continuous R R 1 x). Qed.
+ Proof. rewrite /w. intros ? ?. exact: cst_continuous. Qed.
  
  Hint Resolve wcontinuous: continuous.
 
@@ -2684,9 +2706,9 @@ Proof.
 rewrite Legendre_poly_4 ?r_horner //.
 Qed.
 
-Definition legendre_roots_val := 
-  @Tuple 4 _ 
-    [:: -(sqrt ((3 + 2 * sqrt(6/5))/7)); -(sqrt ((3 - 2 * sqrt(6/5))/7)); 
+Definition legendre_roots_val :=
+  @Tuple 4 _
+    [:: -(sqrt ((3 + 2 * sqrt(6/5))/7)); -(sqrt ((3 - 2 * sqrt(6/5))/7));
          (sqrt ((3 - 2 * sqrt(6/5))/7)); (sqrt ((3 + 2 * sqrt(6/5))/7)) ] isT.
 
 Lemma legendre_roots_4a: 
@@ -3404,7 +3426,7 @@ Locate "`|".
 
 Definition quadrature_error_bound (f: R -> R) (n: 'I_5) (b: R) : Prop :=
     forall x: R, (-1 <= x <= 1)%R -> 
-     `| (derive.derive1n (2*n) f x) | <= 
+     `| (derive1n (2*n) f x) | <= 
        b * ((factorial (2*n))%:R  / ∫ (fun x => (horner (legendre n) x)^2)) .
 
 Lemma quadrature_error_bound_is_bound:
@@ -3418,7 +3440,7 @@ rewrite {}H2.
 specialize (H _ H1).
 set u := ∫ _ in H|-*.
 assert (0 < u). {
-  assert (H0 := sqr_poly_positive  _ _ lo_lt_hi w w_positive ltac:(auto with continuous)
+  assert (H0 := sqr_poly_positive _ _ lo_lt_hi w w_positive ltac:(auto with continuous)
     (legendre (nat_of_ord n)) (ortho_p_nonzero _ _ lo_lt_hi _ _)).
  rewrite hornerM' in H0; apply H0.
 }
@@ -3443,6 +3465,3 @@ Qed.
 End R.
 
 End Legendre.
-
-
-
