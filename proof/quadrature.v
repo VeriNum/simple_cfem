@@ -11,12 +11,156 @@ From mathcomp Require Import polydiv. Import Pdiv.CommonRing.
 Unset Implicit Arguments.
 Unset Strict Implicit.
 Unset Printing Implicit Defensive.
-Set Bullet Behavior "Strict Subproofs".
 
 Local Open Scope R_scope.
 Local Open Scope order_scope.
 Local Open Scope ring_scope.
 
+(* see zulip conversation
+https://rocq-prover.zulipchat.com/#narrow/channel/237664-math-comp-users/topic/lagrange_sample.20has.20an.20inconvenient.20type/near/635507424 *)
+Section lagrange.
+Variable (K : fieldType) (n : nat) (x : nat -> K).
+
+Local Notation lagrange_def := (fun i :'I_n =>
+  let k := i in let p := \prod_(j < n | j != k) ('X - (x j)%:P)
+  in (p.[x k]^-1)%:P * p).
+
+Hypothesis n_gt0 : (0 < n)%N.
+Hypothesis x_inj : {in gtn n &, injective x}.
+
+Let lagrange_def_sample (i j : 'I_n) : (lagrange_def i).[x j] = (i == j)%:R.
+Proof.
+clear n_gt0; rewrite hornerM hornerC; set p := (\prod_(_ < _ | _) _).
+have [<-|neq_ij] /= := altP eqP.
+  rewrite mulVf // horner_prod; apply/prodf_neq0 => k neq_ki.
+  rewrite hornerXsubC subr_eq0.
+  apply/eqP => /x_inj.
+  rewrite !inE !ltn_ord => /(_ isT isT)/esym.
+  exact/eqP.
+rewrite [X in _ * X]horner_prod (bigD1 j) 1?eq_sym //=.
+by rewrite hornerXsubC subrr mul0r mulr0.
+Qed.
+
+Let size_lagrange_def i : size (lagrange_def i) = n.
+Proof.
+rewrite size_Cmul.
+  suff : (lagrange_def i).[x i] != 0.
+    by rewrite hornerE mulf_eq0 => /norP [].
+  by rewrite lagrange_def_sample ?eqxx ?oner_eq0.
+rewrite size_prod /=.
+  by move=> j neq_ji; rewrite polyXsubC_eq0.
+rewrite (eq_bigr (fun=> (2 * 1)%N)).
+  by move=> j neq_ji; rewrite size_XsubC.
+rewrite -big_distrr /= sum1_card cardC1 card_ord /=.
+by case: (n) {i} n_gt0 => ?; rewrite mul2n -addnn -addSn addnK.
+Qed.
+
+Lemma lagrangeE_ord i : tnth (lagrange n x) i = lagrange_def i :> {poly _}.
+Proof.
+rewrite /lagrange [in LHS]unlock tnth_map.
+by rewrite [val _]npolypK tnth_ord_tuple // size_lagrange_def.
+Qed.
+
+Lemma lagrange_sample_ord (i j : 'I_n) : (tnth (lagrange n x) i).[x j] = (i == j)%:R.
+Proof. by rewrite lagrangeE_ord lagrange_def_sample. Qed.
+
+End lagrange.
+
+Section Hermite_interpolation.
+Context {R : realType} (c d : R) (f : R -> R).
+Context {n} (X : n.+1.-tuple R).
+
+Let Xfun (k : nat) : R := nth 0 X k.
+
+Definition L (i : 'I_n.+1) : {poly R} := tnth (lagrange n.+1 Xfun) i.
+
+Let L2 i := L i * L i.
+
+Definition hermite_poly_ i : {poly R} :=
+    (f (tnth X i))%:P + ('X - (tnth X i)%:P) *
+  (f^`()%classic (tnth X i) - (deriv (L2 i)).[tnth X i] * f (tnth X i))%:P.
+
+Let P_ := hermite_poly_.
+
+Definition hermite_poly := \sum_(i < n.+1) L2 i * P_ i.
+
+Let P := hermite_poly.
+
+Lemma Hermite_interpolation_ex : uniq X ->
+  forall i : 'I_n.+1,
+    P.[tnth X i] = f (tnth X i) /\
+    (horner P)^`()%classic (tnth X i) = f^`()%classic (tnth X i).
+Proof.
+move=> ux.
+have xinj : {in gtn n.+1 &, injective Xfun}.
+  move=> i j; rewrite !inE => ilt jlt /eqP.
+  by rewrite /Xfun nth_uniq ?size_tuple // => /eqP.
+pose L (i : 'I_n.+1) : {poly R} := tnth (lagrange n.+1 Xfun) i.
+have ls i j : (L i).[tnth X j] = (i == j)%:R.
+  by rewrite /L (tnth_nth 0 X j)lagrange_sample_ord.
+have l1 i : (L i).[tnth X i] = 1 by rewrite ls eqxx.
+have l0 i j : i != j -> (L i).[tnth X j] = 0.
+  by move=> ij; rewrite ls (negbTE ij).
+have L21 i : (L2 i).[tnth X i] = 1 by rewrite hornerM l1 mulr1.
+have L20 i j : i != j -> (L2 i).[tnth X j] = 0.
+  by move=> ij; rewrite hornerM (l0 _ _ ij) mul0r.
+have dL20 i j : i != j -> (L2 i)^`().[tnth X j] = 0.
+  move=> ij; rewrite derivM hornerD !hornerM (l0 _ _ ij).
+  by rewrite mulr0 mul0r addr0.
+have P_x i : (P_ i).[tnth X i] = f (tnth X i).
+  by rewrite /P_ hornerD hornerC hornerM hornerXsubC subrr mul0r addr0.
+have dPi_x i : (P_ i)^`().[tnth X i] =
+    f^`()%classic (tnth X i) - (L2 i)^`().[tnth X i] * f (tnth X i).
+  rewrite /P_ derivD derivC add0r derivM derivXsubC derivC.
+  by rewrite mulr0 addr0 mul1r hornerC.
+move=> j; split.
+- rewrite horner_sum (bigD1 j)//= big1 ?addr0.
+    by move=> i ij; rewrite hornerM (L20 _ _ ij) mul0r.
+  by rewrite hornerM L21 P_x mul1r.
+- rewrite -derivE raddf_sum horner_sum (bigD1 j)//= big1 ?addr0.
+    move=> i ij.
+    rewrite derivM hornerD hornerM dL20// mul0r add0r.
+    by rewrite hornerM L20// mul0r.
+  rewrite derivM hornerD 2!hornerM L21 mul1r P_x dPi_x.
+  by rewrite addrC subrK.
+Qed.
+
+Lemma Hermite_interpolation_err_sorted : c < d -> sorted <%R X ->
+  {subset X <= `[c, d]%R} ->
+  (forall k, (k <= n.*2.+1)%N ->
+    {within `[c, d], continuous f^`(k)}%classic) ->
+  (forall k, (k <= n.*2.+1)%N ->
+     forall t, t \in `]c, d[%R -> derivable f^`(k)%classic t 1) ->
+  forall x, x \in `[c, d]%R ->
+  exists xi, xi \in `]c, d[%R /\
+    f x - P.[x] =
+    f^`(n.*2.+2)%classic xi / n.*2.+2`!%:R * \prod_(j < n.+1) (x - tnth X j) ^+ 2.
+Proof.
+move=> cd sortedX Xcd Cf Df x xcd.
+have [xX|xX] := boolP (x \in X).
+  exists (miditv `]c, d[); split.
+    exact: mem_miditv.
+  transitivity (0:R).
+    admit.
+  (* one multiplicand becomes 0 *)
+  admit.
+pose w (t : R) := (f t - P.[t] - (f x - P.[x])) *
+  \prod_(j < n.+1) (L2 j).[x].
+have wx0 : w x = 0.
+  admit.
+have wx_0 (i : 'I_n.+1) : w (tnth X i) = 0.
+  admit.
+(*
+Rolle:
+  forall [R : realType] [f : R -> R] [a b : R],
+  a < b ->
+  (forall x : R, x \in `]a, b[ -> derivable f x 1) ->
+  {within `[a, b], continuous f}%classic ->
+  f a = f b -> exists2 c : R, c \in `]a, b[ & is_derive c 1 f 0
+*)
+Admitted.
+
+End Hermite_interpolation.
 
 (** First, some preliminaries *)
 
@@ -2107,20 +2251,6 @@ Qed.
         [  ∫  f - G_n f =  ( f^(2n)(ξ) / (2n)!) ∫ p_n^2 ],
 
      where ξ ∈ [[a,b]]. *)
-
-Lemma interpolation_theorem (c d : R) (f : R -> R) n
-    (x : n.+1.-tuple R) :
-  {within `[c, d], continuous f^`()}%classic ->
-  derivable_oo_LRcontinuous f c d ->
-  uniq x ->
-  (forall i, c <= tnth x i <= d) ->
-  exists P : {poly R},
-    forall i : 'I_n.+1,
-      (horner P) (tnth x i) = f (tnth x i) /\
-      (horner P)^`()%classic (tnth x i) = f^`()%classic (tnth x i).
-Proof.
-(* NB(rei): meeting of 2026-12-08 *)
-Abort.
 
 Lemma quadrature_error : forall n roots (f : R -> R),
   exists ξ:R, a <= ξ <= b /\
