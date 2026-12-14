@@ -5,8 +5,9 @@ From mathcomp.algebra Require Import arithmetic_tactic ring_tactic field_tactic.
 From Stdlib Require Import FunctionalExtensionality.
 From mathcomp.zify Require Import ssrZ zify.
 Import measurable_realfun MeasurableRopen.
-Import Order.TTheory GRing.Theory Num.Theory GRing.
+Import Order.TTheory GRing.Theory Num.Theory GRing(* GRing should not be imported *).
 From mathcomp Require Import polydiv. Import Pdiv.CommonRing.
+From mathcomp Require Import interval.
 
 Unset Implicit Arguments.
 Unset Strict Implicit.
@@ -66,13 +67,107 @@ Proof. by rewrite lagrangeE_ord lagrange_def_sample. Qed.
 
 End lagrange.
 
+Section rolle_seq.
+
+(* n + 1 zeroes -> n points with zero derivative *)
+Let rolle_seq_cons {R : realType} {g g' : R -> R} {lo hi : R} (s : seq R) a :
+  (forall t, t \in `]lo, hi[%R -> is_derive t 1 g (g' t)) ->
+  {within `[lo, hi], continuous g}%classic ->
+  sorted <%R (a :: s) ->
+  {subset a :: s <= `[lo, hi]%R} ->
+  {in a :: s, forall t, g t = 0} ->
+  exists s' : seq R, [/\ size s' = size s, sorted <%R s',
+    {subset s' <= `]lo, hi[%R}, {in s', forall t, g' t = 0} &
+    {in s', forall t, a < t /\ t \notin a :: s}].
+Proof.
+move=> dg cg; elim: s a; first by exists [::].
+move=> b s IH a /andP.
+rewrite -/(path _ _) => -[ab sbs] sub z.
+have alh : a \in `[lo, hi]%R by apply: sub; rewrite mem_head.
+have blh : b \in `[lo, hi]%R by apply: sub; rewrite !inE eqxx orbT.
+have bs : all (fun t => b < t) s by apply: order_path_min => //; exact: lt_trans.
+have [y yab dy0] : exists2 y, y \in `]a, b[%R & is_derive y 1 g 0.
+  apply: Rolle => //.
+  - move=> t tab; apply dg.
+    by apply: subset_itv tab; rewrite ?bnd_simp ?(itvP alh) ?(itvP blh).
+  - apply: continuous_subspaceW cg.
+    by apply: subset_itv; rewrite ?bnd_simp ?(itvP alh) ?(itvP blh).
+  - by rewrite !z // !inE eqxx ?orbT.
+have ylh : y \in `]lo, hi[%R.
+  by apply: subset_itv yab; rewrite ?bnd_simp ?(itvP alh) ?(itvP blh).
+have [s' [sz ss' sub' z' H']] : exists s' : seq R,
+    [/\ size s' = size s, sorted <%R s', {subset s' <= `]lo, hi[%R},
+      {in s', forall t, g' t = 0} & {in s', forall t, b < t /\ t \notin b :: s}].
+  apply: IH => //.
+    by move=> t ts; apply: sub; rewrite inE ts orbT.
+  by move=> t ts; apply: z; rewrite inE ts orbT.
+exists (y :: s'); split.
+- by rewrite /= sz.
+- rewrite /= path_sortedE; first by move=> ? ? ?; exact: lt_trans.
+  apply/andP; split; last exact: ss'.
+  apply/allP => t ts.
+  by rewrite (lt_trans _ (H' t ts).1)// (itvP yab).
+- by move=> t; rewrite inE => /predU1P[->//|/sub'].
+- move=> t; rewrite inE => /predU1P[->|/z' //].
+  by have [_ <-] := dg y ylh; case: dy0 => _ ->.
+- move=> t; rewrite inE => /predU1P[->|ts].
+    rewrite (itvP yab); split => //; rewrite !inE !negb_or.
+    rewrite gt_eqF ?(itvP yab)// lt_eqF ?(itvP yab)//=.
+    apply/negP => ys; have /allP/(_ y ys) := bs.
+    by rewrite (itvP yab).
+  have [bt tbs] := H' t ts; split; first exact: lt_trans ab bt.
+  by rewrite inE (negbTE tbs) orbF gt_eqF// (lt_trans ab).
+Qed.
+
+Lemma rolle_seq {R : realType} (g g' : R -> R) {lo hi : R} (s : seq R) :
+  (forall t, t \in `]lo, hi[%R -> is_derive t 1 g (g' t)) ->
+  {within `[lo, hi], continuous g}%classic ->
+  sorted <%R s -> {subset s <= `[lo, hi]%R} ->
+  {in s, forall t, g t = 0} ->
+  exists s' : seq R, [/\ size s' = (size s).-1, sorted <%R s',
+    {subset s' <= `]lo, hi[%R}, {in s', forall t, g' t = 0} &
+    {in s', forall t, t \notin s}].
+Proof.
+move=> dg cg; case: s => [|a s] ss sub z; first by exists [::].
+have [s' [? ? ? ? H]] := rolle_seq_cons s a dg cg ss sub z.
+by exists s'; split => // t /H [].
+Qed.
+
+End rolle_seq.
+
+(* suppose function h = h_0 is m times derivable and its k-th derivative is h_k.+1
+   h_0 has j+2 zeroes listed in s, then iterated application of rolle_seq gives
+   j+2 - k zeroes for h_k, resulting in a zero for h_m *)
+Lemma rolle_iter {R : realType} (h : (R -> R)^nat) {lo hi : R} m j n (s : seq R) :
+  (forall k t, (k < m)%N -> t \in `]lo, hi[%R -> is_derive t 1 (h k) (h k.+1 t)) ->
+  (forall k, (k < m)%N -> {within `[lo, hi], continuous (h k)}%classic) ->
+  (n + j.+1 = m)%N -> sorted <%R s -> size s = j.+2 ->
+  {subset s <= `[lo, hi]%R} -> {in s, forall t, h n t = 0} ->
+  exists2 xi, xi \in `]lo, hi[%R & h m xi = 0.
+Proof.
+move=> dh ch; elim: j n s => [|j IH] n s nm ss sz sub z.
+  have nm' : (n < m)%N by rewrite -nm addn1.
+  have [s' [sz' _ sub' z' _]] :=
+    rolle_seq _ _ s (fun t => dh n t nm') (ch n nm') ss sub z.
+  case: s' sz' sub' z' => [|y s'] sz' sub' z'; first by rewrite sz in sz'.
+  exists y; first by apply: sub'; rewrite mem_head.
+  by rewrite -nm addn1; apply: z'; rewrite mem_head.
+have nm' : (n < m)%N by rewrite -nm addnS ltnS leq_addr.
+have [s' [sz' ss' sub' z' ?]] :=
+  rolle_seq _ _ s (fun t => dh n t nm') (ch n nm') ss sub z.
+apply: (IH n.+1 s') => //.
+- by rewrite -nm addSnnS.
+- by rewrite sz' sz.
+- by move=> t /sub'; exact: subset_itv_oo_cc.
+Qed.
+
 Section Hermite_interpolation.
 Context {R : realType} (c d : R) (f : R -> R).
 Context {n} (X : n.+1.-tuple R).
 
 Let Xfun (k : nat) : R := nth 0 X k.
 
-Definition L (i : 'I_n.+1) : {poly R} := tnth (lagrange n.+1 Xfun) i.
+Let L (i : 'I_n.+1) : {poly R} := tnth (lagrange n.+1 Xfun) i.
 
 Let L2 i := L i * L i.
 
@@ -84,7 +179,25 @@ Let P_ := hermite_poly_.
 
 Definition hermite_poly := \sum_(i < n.+1) L2 i * P_ i.
 
-Let P := hermite_poly.
+Local Notation P := hermite_poly.
+
+Lemma size_hermite_poly : (size P <= n.*2.+2)%N.
+Proof.
+rewrite /P /hermite_poly.
+apply: (leq_trans (size_sum _ _ _)); apply/bigmax_leqP => i _.
+apply: (leq_trans (size_mul_leq _ _)).
+have sL : (size (L i) <= n.+1)%N by rewrite /L; exact: size_npoly.
+have sL2 : (size (L2 i) <= n.*2.+1)%N.
+  apply: (leq_trans (size_mul_leq _ _)).
+  by move: sL; lia.
+have sP_ : (size (P_ i) <= 2)%N.
+  rewrite /P_ /hermite_poly_.
+  apply: (leq_trans (size_polyD _ _)); rewrite geq_max.
+  rewrite (leq_trans (size_polyC_leq1 _)) //=.
+  apply: (leq_trans (size_mul_leq _ _)).
+  by rewrite size_XsubC add2n /= ltnS size_polyC_leq1.
+by move: sL2 sP_; lia.
+Qed.
 
 Lemma Hermite_interpolation_ex : uniq X ->
   forall i : 'I_n.+1,
@@ -95,7 +208,6 @@ move=> ux.
 have xinj : {in gtn n.+1 &, injective Xfun}.
   move=> i j; rewrite !inE => ilt jlt /eqP.
   by rewrite /Xfun nth_uniq ?size_tuple // => /eqP.
-pose L (i : 'I_n.+1) : {poly R} := tnth (lagrange n.+1 Xfun) i.
 have ls i j : (L i).[tnth X j] = (i == j)%:R.
   by rewrite /L (tnth_nth 0 X j)lagrange_sample_ord.
 have l1 i : (L i).[tnth X i] = 1 by rewrite ls eqxx.
@@ -137,28 +249,90 @@ Lemma Hermite_interpolation_err_sorted : c < d -> sorted <%R X ->
     f^`(n.*2.+2)%classic xi / n.*2.+2`!%:R * \prod_(j < n.+1) (x - tnth X j) ^+ 2.
 Proof.
 move=> cd sortedX Xcd Cf Df x xcd.
+have uX : uniq X := lt_sorted_uniq sortedX.
+have HP := Hermite_interpolation_ex uX.
+pose r : {poly R} := \prod_(y <- X) ('X - y%:P).
+pose w := r * r.
+pose m := n.*2.+2.
+have rX y : y \in X -> r.[y] = 0.
+  by move=> yX; apply/rootP; rewrite /r root_prod_XsubC.
+have wE t : w.[t] = \prod_(j < n.+1) (t - tnth X j) ^+ 2.
+  rewrite /w hornerM /r horner_prod.
+  under eq_bigr do rewrite hornerXsubC.
+  by rewrite big_tuple prodrXl expr2.
 have [xX|xX] := boolP (x \in X).
-  exists (miditv `]c, d[); split.
-    exact: mem_miditv.
-  transitivity (0:R).
-    admit.
-  (* one multiplicand becomes 0 *)
-  admit.
-pose w (t : R) := (f t - P.[t] - (f x - P.[x])) *
-  \prod_(j < n.+1) (L2 j).[x].
-have wx0 : w x = 0.
-  admit.
-have wx_0 (i : 'I_n.+1) : w (tnth X i) = 0.
-  admit.
-(*
-Rolle:
-  forall [R : realType] [f : R -> R] [a b : R],
-  a < b ->
-  (forall x : R, x \in `]a, b[ -> derivable f x 1) ->
-  {within `[a, b], continuous f}%classic ->
-  f a = f b -> exists2 c : R, c \in `]a, b[ & is_derive c 1 f 0
-*)
-Admitted.
+  exists (miditv `]c, d[%R); split.
+    by apply: mem_miditv; rewrite bnd_simp.
+  case/tnthP: xX => i ->.
+  by rewrite -wE /w hornerM rX ?mem_tnth // mulr0 mulr0 (HP i).1 subrr.
+have wx0 : w.[x] != 0.
+  by rewrite /w hornerM mulf_eq0 orbb -rootE /r root_prod_XsubC.
+pose K := (f x - P.[x]) / w.[x].
+pose Q := P + K *: w.
+pose h k := (f^`(k)%classic - horner (Q^`(k)))%R.
+have hE k t : h k t = f^`(k)%classic t - (Q^`(k)).[t] by [].
+have dh k t : (k < m)%N -> t \in `]c, d[%R -> is_derive t 1 (h k) (h k.+1 t).
+  move=> km tcd.
+  have /derivableP Hf := Df k (km : (k <= n.*2.+1)%N) t tcd.
+  rewrite hE derive1nS derivnS derive1E.
+  exact: is_deriveB.
+have ch k : (k < m)%N -> {within `[c, d], continuous (h k)}%classic.
+  move=> km; apply: within_continuousB; first exact: (Cf k km).
+  by apply: continuous_subspaceT; exact: continuous_horner.
+have dmw : w^`(m) = (m`!)%:R%:P.
+  have sizew : size w = m.+1.
+    have -> : w = \prod_(y <- X ++ X) ('X - y%:P) by rewrite big_cat.
+    by rewrite size_prod_XsubC size_cat size_tuple addnn doubleS.
+  have wm1 : w`_m = 1.
+    have : lead_coef w = 1.
+      by rewrite /w lead_coefM /r lead_coef_prod_XsubC mulr1.
+    by move=> <-; rewrite lead_coefE sizew.
+  apply/polyP => i; rewrite coef_derivn coefC.
+  case: i => [|i] /=; first by rewrite addn0 ffactnn wm1.
+  by rewrite nth_default ?mul0rn // sizew addnS ltnS leq_addr.
+have z0 : {in x :: X, forall t, h 0 t = 0}.
+  move=> t; rewrite inE => /orP[/eqP ->|].
+    rewrite hE derive1n0 /Q derivn0 hornerD hornerZ /K divfK //.
+    by rewrite [P.[x] + _]addrC subrK subrr.
+  case/tnthP => i ->.
+  rewrite hE derive1n0 /Q derivn0 hornerD hornerZ /w hornerM rX ?mem_tnth //.
+  by rewrite mulr0 mulr0 addr0 (HP i).1 subrr.
+have z1X : {in X, forall t, h 1 t = 0}.
+  move=> t /tnthP [i ->].
+  rewrite hE derive1n1 /Q derivn1 derivD derivZ hornerD hornerZ /w derivM.
+  rewrite hornerD !hornerM.
+  rewrite rX ?mem_tnth // !(mulr0, mul0r, addr0).
+  by rewrite derivE (HP i).2 subrr.
+(* bootstrap; prepare a longer list containing zeroes and derivative zeroes *)
+pose s0 := sort <=%R (x :: X).
+have ss0 : sorted <%R s0 by rewrite sort_lt_sorted /= xX uX.
+have sub0 : {subset s0 <= `[c, d]%R}.
+  by move=> t; rewrite mem_sort inE => /orP[/eqP ->|/Xcd].
+have z0' : {in s0, forall t, h 0 t = 0} by move=> t; rewrite mem_sort; exact: z0.
+have [s1 [sz1 ss1 sub1 z1 n1]] :=
+  rolle_seq _ _ s0 (fun t => dh 0%N t isT) (ch 0%N isT) ss0 sub0 z0'.
+pose s2 := sort <=%R (s1 ++ X).
+have us2 : uniq (s1 ++ X).
+  rewrite cat_uniq uX andbT (lt_sorted_uniq ss1) /=.
+  apply/hasPn => t tX; apply/negP => /(n1 t).
+  by rewrite mem_sort inE tX orbT.
+have ss2 : sorted <%R s2 by rewrite sort_lt_sorted.
+have sz2 : size s2 = n.*2.+2.
+  by rewrite size_sort size_cat sz1 size_sort /= size_tuple addnn doubleS.
+have sub2 : {subset s2 <= `[c, d]%R}.
+  move=> t; rewrite mem_sort mem_cat => /orP[/sub1|/Xcd //].
+  exact: subset_itv_oo_cc.
+have z2 : {in s2, forall t, h 1 t = 0}.
+  move=> t; rewrite mem_sort mem_cat => /orP[ts|ts]; [exact: z1|exact: z1X].
+(* iterate *)
+have [xi xicd hxi] := rolle_iter _ m n.*2 1%N s2 dh ch (add1n _) ss2 sz2 sub2 z2.
+exists xi; split => //.
+move: hxi; rewrite hE /Q derivnD derivnZ hornerD hornerZ.
+rewrite (derivn_poly0 size_hermite_poly) dmw hornerC horner0 add0r => /eqP.
+rewrite subr_eq0 => /eqP ->.
+have m0 : (m`!)%:R != 0 :> R by rewrite pnatr_eq0 -lt0n fact_gt0.
+by rewrite -/m mulfK // -wE /K divfK.
+Qed.
 
 End Hermite_interpolation.
 
@@ -2262,6 +2436,10 @@ quadrature is exact for a polynomial up to a certain degree
 (quadrature_exact_for in this file)
 and
 the interpolation theorem ("any continuous function can be accurately approximated by a polynomial" ref: https://en.wikipedia.org/wiki/Hermite_interpolation) *)
+About Hermite_interpolation_err_sorted.
+rewrite /G/=.
+About Hermite_interpolation_err_sorted.
+
   Admitted.
 
 (** 20. A consequence of the positivity of the coefficients A_i is that Gaussian
