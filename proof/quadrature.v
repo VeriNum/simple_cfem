@@ -1,5 +1,5 @@
 (** * CFEM.quadrature:  Gaussian quadrature, following G. W. Stewart *)
-From mathcomp Require Import boot algebra all_classical all_analysis order reals.  
+From mathcomp Require Import boot algebra all_classical all_analysis order reals.
 Import numFieldNormedType.Exports.
 From mathcomp.algebra Require Import arithmetic_tactic ring_tactic field_tactic.
 From Stdlib Require Import FunctionalExtensionality.
@@ -81,11 +81,9 @@ Let rolle_seq_cons {R : realType} {g g' : R -> R} {lo hi : R} (s : seq R) a :
     {in s', forall t, a < t /\ t \notin a :: s}].
 Proof.
 move=> dg cg; elim: s a; first by exists [::].
-move=> b s IH a /andP.
-rewrite -/(path _ _) => -[ab sbs] sub z.
+move=> b s IH; rewrite /sorted => a/= /andP[ab sbs] sub z.
 have alh : a \in `[lo, hi]%R by apply: sub; rewrite mem_head.
 have blh : b \in `[lo, hi]%R by apply: sub; rewrite !inE eqxx orbT.
-have bs : all (fun t => b < t) s by apply: order_path_min => //; exact: lt_trans.
 have [y yab dy0] : exists2 y, y \in `]a, b[%R & is_derive y 1 g 0.
   apply: Rolle => //.
   - move=> t tab; apply dg.
@@ -95,25 +93,20 @@ have [y yab dy0] : exists2 y, y \in `]a, b[%R & is_derive y 1 g 0.
   - by rewrite !z // !inE eqxx ?orbT.
 have ylh : y \in `]lo, hi[%R.
   by apply: subset_itv yab; rewrite ?bnd_simp ?(itvP alh) ?(itvP blh).
-have [s' [sz ss' sub' z' H']] : exists s' : seq R,
-    [/\ size s' = size s, sorted <%R s', {subset s' <= `]lo, hi[%R},
-      {in s', forall t, g' t = 0} & {in s', forall t, b < t /\ t \notin b :: s}].
-  apply: IH => //.
-    by move=> t ts; apply: sub; rewrite inE ts orbT.
-  by move=> t ts; apply: z; rewrite inE ts orbT.
+have [//|||s' [sz ss' sub' z' H']] := IH b.
+- by move=> t ts; apply: sub; rewrite inE ts orbT.
+- by move=> t ts; apply: z; rewrite inE ts orbT.
 exists (y :: s'); split.
 - by rewrite /= sz.
 - rewrite /= path_sortedE; first by move=> ? ? ?; exact: lt_trans.
-  apply/andP; split; last exact: ss'.
-  apply/allP => t ts.
+  rewrite ss' andbT; apply/allP => t ts.
   by rewrite (lt_trans _ (H' t ts).1)// (itvP yab).
 - by move=> t; rewrite inE => /predU1P[->//|/sub'].
 - move=> t; rewrite inE => /predU1P[->|/z' //].
   by have [_ <-] := dg y ylh; case: dy0 => _ ->.
 - move=> t; rewrite inE => /predU1P[->|ts].
-    rewrite (itvP yab); split => //; rewrite !inE !negb_or.
-    rewrite gt_eqF ?(itvP yab)// lt_eqF ?(itvP yab)//=.
-    apply/negP => ys; have /allP/(_ y ys) := bs.
+    rewrite (itvP yab) !inE !negb_or gt_eqF ?(itvP yab)// lt_eqF ?(itvP yab)//=.
+    split => //; have /allP/(_ y)/contra := order_path_min lt_trans sbs; apply.
     by rewrite (itvP yab).
   have [bt tbs] := H' t ts; split; first exact: lt_trans ab bt.
   by rewrite inE (negbTE tbs) orbF gt_eqF// (lt_trans ab).
@@ -169,15 +162,17 @@ Let Xfun (k : nat) : R := nth 0 X k.
 
 Let L (i : 'I_n.+1) : {poly R} := tnth (lagrange n.+1 Xfun) i.
 
-Let L2 i := L i * L i.
+Let L2 i := (L i) ^+ 2.
 
-Definition hermite_poly_ i : {poly R} :=
+Let hermite_poly_ i : {poly R} :=
     (f (tnth X i))%:P + ('X - (tnth X i)%:P) *
   (f^`()%classic (tnth X i) - (deriv (L2 i)).[tnth X i] * f (tnth X i))%:P.
 
 Let P_ := hermite_poly_.
 
 Definition hermite_poly := \sum_(i < n.+1) L2 i * P_ i.
+
+(*Lemma hermite_polyE : hermite_poly = \sum_(i < n.+1) (tnth (lagrange n.+1 Xfun) i) ^+2 *)
 
 Local Notation P := hermite_poly.
 
@@ -2436,6 +2431,10 @@ quadrature is exact for a polynomial up to a certain degree
 (quadrature_exact_for in this file)
 and
 the interpolation theorem ("any continuous function can be accurately approximated by a polynomial" ref: https://en.wikipedia.org/wiki/Hermite_interpolation) *)
+move=> n rts f.
+rewrite /intgal /G /gauss_weight /=.
+set mu := lebesgue_measure.
+set zts := zeros_of_ortho_p.
 About Hermite_interpolation_err_sorted.
 rewrite /G/=.
 About Hermite_interpolation_err_sorted.
