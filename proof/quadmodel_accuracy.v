@@ -749,7 +749,8 @@ Import Quadmodel_F64.
 
 Import VST.floyd.functional_base.
 
-Lemma gauss_points_acc: forall (n: 'I_5) (i: 'I_n),  float_near Tdouble (gauss_pt n i) (gauss_point_f n i).
+Lemma gauss_points_acc: forall (n: 'I_5) (i: 'I_n),
+  float_near Tdouble (gauss_pt n i) (gauss_point_f n i).
 Proof.
 intros [n Hn] [i Hi]; simpl in *.
 destruct n as [ | [ | [ | [ | [ |] ]]]]; try lia;
